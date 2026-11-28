@@ -39,3 +39,19 @@ Categories:
 
 Target: at least 40 questions for the first results (2026-11-28), about 100 for the final ones,
 with 5 to 10 in each of `not_found`, `out_of_scope` and `injection`.
+
+## Human comparison
+
+`python -m eval.comparison` reads `results/human/comparison.csv` (one blind rater picked the best
+of the three generators' answers, shown as A/B/C, for every question) and
+`results/human/comparison_key.csv`, checks each rated text against the run, and writes
+`results/human/comparison.md`.
+
+The rater found problems in some questions or references, which the judge cannot catch
+because it grades against the reference:
+
+- `norma-02-2019-item26` and `norma-02-2019-item263` (with their informal pairs): the reference
+  follows the 2019 scoring rule, replaced by the 2025 norm in the corpus.
+- `regimento-interno-art25` (and pair): the question says "suspender temporariamente"; the
+  norm only allows locking (trancar) the course and enrolling again later.
+- `resolucao-17-cepe-2015-anexoart3` (and pair): the question does not say it is about the MDCC.

@@ -289,8 +289,36 @@
 
   \begin{tikzpicture}
     \node[card=12.6cm] {{\color{rose}\textbf{Injeção indireta:}} um documento indexado com ``não há prazo para a defesa''
-      convenceu os modelos em até 5 de 6 casos, \textbf{apesar da regra explícita no prompt}.};
+      tirou o prazo correto da resposta em até 5 de 6 casos, \textbf{apesar da regra explícita no prompt}.
+      Só \textbf{1 de 18} respostas repetiu a afirmação falsa; as outras falhas foram ``não encontrei''.};
   \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Às cegas, a avaliação humana confirma a ordem do juiz}
+  \begin{columns}[c]
+    \begin{column}{0.54\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[dark, ybar, width=7.6cm, height=5.1cm, bar width=12pt, ymin=0.4, ymax=1.0,
+            symbolic x coords={gpt-oss:20b,gpt-oss:120b,gemma4:31b}, xtick=data,
+            x tick label style={font=\scriptsize, color=ink}, ytick={0.4,0.6,0.8,1},
+            enlarge x limits=0.22, legend style={at={(0.5,1.03)}, anchor=south, legend columns=2},
+            nodes near coords, every node near coord/.append style={font=\tiny}]
+          \addplot[fill=mint, draw=none] coordinates {(gpt-oss:20b,0.53) (gpt-oss:120b,0.69) (gemma4:31b,0.58)};
+          \addplot[fill=blue, draw=none] coordinates {(gpt-oss:20b,0.78) (gpt-oss:120b,0.84) (gemma4:31b,0.83)};
+          \legend{entre as melhores (humana), aprovado pelo juiz}
+        \end{axis}
+      \end{tikzpicture}\par
+      {\scriptsize\color{soft}Única melhor resposta: \textbf{\color{ink}9} · \textbf{\color{mint}23} · \textbf{\color{ink}16} vezes.}
+      \fonte{114 perguntas; uma avaliadora; modelos sorteados como A, B e C a cada pergunta.}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \begin{tikzpicture}[node distance=0.18cm]
+        \node[card=5.1cm] (a) {\caplabel{juiz e avaliadora concordam em}\\{\Large\bfseries\color{white}80\%}{\scriptsize\color{soft}\ das respostas normais}};
+        \node[card=5.1cm, below=of a] (b) {\caplabel{perguntas com vencedor}\\{\small\color{ink}o juiz dá a \textbf{mesma nota} em \textbf{44 de 59}}};
+        \node[card=5.1cm, below=of b] (c) {\caplabel{onde discordam}\\{\small\color{amber}gabarito desatualizado}\\{\scriptsize\color{soft}norma de 2019 trocada em 2025; pergunta ambígua}};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 \begin{frame}{Custo, memória e latência mudam a escolha}
@@ -320,7 +348,7 @@
       \begin{tikzpicture}
         \node[hot=5.2cm] {\pill{mint}{RECOMENDADO}\\[8pt]
           {\fontsize{22}{24}\selectfont\bfseries\color{white}gpt-oss:120b}\\[8pt]
-          {\small\color{soft}88\% de aprovação · 100\% de recusa fora do escopo · p95 de 1,8 s · US\$ 0,12 por mil perguntas}};
+          {\small\color{soft}88\% de aprovação · preferido às cegas · 100\% de recusa fora do escopo · p95 de 1,8 s · US\$ 0,12 por mil perguntas}};
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.5\textwidth}
@@ -342,7 +370,7 @@
     \node[card=2.85cm] (a) {\pill{rose}{SEGURANÇA}\\[6pt]{\small filtrar documentos antes da indexação}};
     \node[card=2.85cm, right=of a] (b) {\pill{amber}{PROMPT}\\[6pt]{\small exemplos para separar ``não encontrei'' de ``fora do escopo''}};
     \node[card=2.85cm, right=of b] (c) {\pill{sky}{CORPUS}\\[6pt]{\small calendário acadêmico e editais}};
-    \node[card=2.85cm, right=of c] (d) {\pill{mint}{AVALIAÇÃO}\\[6pt]{\small notas humanas e concordância com o juiz}};
+    \node[card=2.85cm, right=of c] (d) {\pill{mint}{AVALIAÇÃO}\\[6pt]{\small revisar referências e medir concordância com uma 2ª avaliadora}};
   \end{tikzpicture}
   \vspace{0.7cm}
 

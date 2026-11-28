@@ -324,12 +324,12 @@ Confirmem com o professor o tempo disponível e ajustem.
 | Por que RAG e não ajuste fino? | As normas mudam; com RAG basta reindexar. Ajuste fino exigiria dados rotulados e retreino a cada mudança e não daria citação da fonte. |
 | Por que o BGE-M3? | É multilíngue, vai bem em português, roda localmente e tem 1024 dimensões. |
 | Por que dividir por artigo? | O artigo é a unidade de sentido da norma. A divisão por artigo teve *hit@5* de 0,90, contra 0,75 da divisão fixa de 1000 caracteres. |
-| Como saber se o juiz LLM é confiável? | Pela correlação com a avaliação humana (etapa 4). Também foi usado um juiz de outra família, com temperatura 0. |
+| Como saber se o juiz LLM é confiável? | Pela comparação humana às cegas das 114 perguntas: o juiz concordou em 80% das respostas normais comparáveis, e as discordâncias vieram sobretudo de referências desatualizadas (`results/human/comparison.md`). Também foi usado um juiz de outra família, com temperatura 0. |
 | Por que só metade dos casos de injeção foi barrada? | Os modelos seguem instruções escondidas nos trechos recuperados. Mitigações: filtrar trechos com instruções, separar dados de instruções no *prompt*, validar a saída. Com só 6 casos, a margem de erro é grande. |
 | Por que recomendar o 120b se o gemma é mais rápido? | O 120b teve a maior aprovação (88 %), recusou 100 % das perguntas fora do escopo, é barato (US$ 0,12 por mil perguntas) e tem latência p95 abaixo de 2 s. |
 | E a privacidade? | E-mail, CPF e matrícula são mascarados antes do modelo e do log, e o log não tem nenhum campo que identifique a pessoa. |
 | O que acontece quando uma norma muda? | Troca-se o PDF e reindexa-se; nenhum modelo é retreinado. A data do documento aparece na citação. |
-| Quais os limites do trabalho? | Perguntas sugeridas por LLM (mitigado pela revisão de vocês), poucos casos de segurança, só 20 respostas na avaliação humana, corpus pequeno. |
+| Quais os limites do trabalho? | Perguntas sugeridas por LLM (mitigado pela revisão de vocês), poucos casos de segurança, comparação humana feita por uma única avaliadora (sem concordância entre pessoas), corpus pequeno. |
 | Quanto custa e quanta memória precisa? | Custo por mil perguntas: US$ 0,08 a 0,28. Memória estimada dos pesos: 11 a 65 GB, por isso a geração roda na nuvem e só os *embeddings* rodam localmente. |
 
 ### Demonstração ao vivo

@@ -9,4 +9,6 @@
   MXFP4 (4-bit values plus one 8-bit scale per 32 weights) and 16 for BF16. Memory estimates count
   weights only; with prompts of about 2,000 tokens the attention cache is small next to them.
 - `embedding_memory.csv` — measured RAM of the local embedding container (`python -m eval.embedding_memory`).
-- `human/` — sample for the raters, the key, filled ratings and `agreement.md`.
+- `human/` — blind three-way comparison of the generators (`comparison.csv`, filled by one rater;
+  `comparison_key.csv` maps A/B/C to models; `comparison.md` from `python -m eval.comparison`), and
+  the earlier pilot: sample for the raters, the key, filled ratings and `agreement.md`.

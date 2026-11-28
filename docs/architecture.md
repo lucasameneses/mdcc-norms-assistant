@@ -28,7 +28,7 @@ course rubric asks for. Business rules and acceptance criteria: work item
               logs/*.jsonl ◄────────── answer + citations + usage ◄────┘
 
  eval scripts ──► questions.jsonl ──► retrieval grid ──► generation runs ──► judge ──► results/summary.md
-                                                                     └──► human sample CSV ──► agreement
+                                                                     └──► blind A/B/C sheet ──► comparison
 ```
 
 `docker compose up -d` starts two containers on localhost: `postgres` (pgvector) and `ollama`
