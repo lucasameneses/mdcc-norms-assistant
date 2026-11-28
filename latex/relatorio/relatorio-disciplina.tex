@@ -1,0 +1,563 @@
+\documentclass{sbc-template}
+
+\usepackage[brazil]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\setlength{\emergencystretch}{2em}
+\graphicspath{{../slides/img/}}
+
+\newcommand{\pendente}[1]{\textbf{[PENDENTE: #1]}}
+\newcommand{\fonte}{\vspace{2pt}{\footnotesize Fonte: elaborado pelas autoras.}}
+
+\title{Assistente RAG para as Normas do MDCC:\\Relatório Final do Projeto Prático}
+
+\author{Leticia Sampaio Araujo Gonçalves\inst{1}, Maria Danielly Benício de Araújo\inst{1},
+        Maria Eduarda Silva Vieira\inst{1}}
+
+\address{Mestrado e Doutorado em Ciência da Computação -- MDCC \\
+  Universidade Federal do Ceará -- UFC, Fortaleza, Ceará, Brasil \\
+  Disciplina: Modelos de Linguagem de Grande Escala -- Prof. José Macedo}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This report is the final deliverable of the practical project of the Large Language Models
+course. It documents an assistant that answers questions about the rules of the MDCC/UFC
+graduate program in Portuguese, using retrieval-augmented generation over 11 official
+documents and citing document, article and date. It covers the five required items: the
+justified model choice, the adaptation strategy, automatic and human evaluation, cost,
+memory and latency, and bias, privacy and security. On 114 questions, gpt-oss:120b was
+chosen: 88\% of normal answers approved by an LLM judge, the most preferred answer in a
+blind human comparison, every out-of-scope question refused, a 95th-percentile latency
+of 1.8~s and an estimated US\$~0.12 per thousand questions.
+\end{abstract}
+
+\begin{resumo}
+Este relatório é o entregável final do projeto prático da disciplina Modelos de Linguagem
+de Grande Escala. Ele documenta um assistente que responde, em português, a dúvidas sobre
+as normas do MDCC/UFC, com geração aumentada por recuperação sobre 11 documentos oficiais e
+citação de documento, artigo e data. São cobertos os cinco entregáveis da disciplina:
+seleção justificada do modelo, estratégia de adaptação, avaliação automática e humana,
+custo, memória e latência, e vieses, privacidade e segurança. Com 114 perguntas, o
+gpt-oss:120b foi o gerador escolhido. Ele teve 88\% das respostas normais aprovadas por
+um juiz LLM, foi o preferido em uma comparação humana às cegas e recusou todas as perguntas
+fora do escopo, com latência de 1,8~s no percentil 95 e custo estimado de US\$~0,12 por mil
+perguntas.
+\end{resumo}
+
+\palavraschave{Modelos de Linguagem de Grande Escala, Geração Aumentada por
+Recuperação, Avaliação de LLMs, Injeção de \textit{Prompt}, Normas Acadêmicas}
+
+% ------------------------------------------------------------------------------
+\section{Visão geral}
+\label{sec:visao}
+
+\begin{sloppypar}
+As regras do mestrado e do doutorado do MDCC estão espalhadas por documentos de naturezas
+diferentes: o regimento do programa, a resolução de normas gerais da pós-graduação da UFC,
+normas do colegiado e páginas de procedimentos do site. Os documentos nem sempre concordam.
+O regimento, por exemplo, exige 24 créditos em disciplinas
+\cite{MDCC2016}, enquanto a resolução fala em um mínimo de 30 créditos, dos quais seis são
+da dissertação \cite{UFC2015}. Um LLM sem acesso a esses textos responde com regras
+plausíveis e inexistentes \cite{Ji2023}.
+\end{sloppypar}
+
+Construímos um assistente que busca os trechos relevantes das normas e só então gera a
+resposta, com a fonte de cada afirmação \cite{Lewis2020,Gao2023}. A
+Tabela~\ref{tab:entregaveis} relaciona cada entregável da disciplina à seção que o
+documenta e aos artefatos do repositório que o sustentam. Todos os números deste relatório
+vêm de uma rodada de 27/11/2026 e podem ser regenerados a partir desses arquivos.
+
+\begin{table}[ht]
+\centering
+\caption{Entregáveis da disciplina e onde estão.}
+\label{tab:entregaveis}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{4.4cm}c>{\raggedright\arraybackslash}p{6.9cm}@{}}
+\toprule
+\textbf{Entregável} & \textbf{Seção} & \textbf{Artefatos no repositório} \\
+\midrule
+Seleção justificada do modelo & \ref{sec:modelos} & \texttt{results/summary.md} \\
+Estratégia de \textit{prompting}, RAG ou ajuste fino & \ref{sec:estrategia} & \texttt{src/assistant/}, \texttt{results/retrieval.csv} \\
+Avaliação automática e humana & \ref{sec:avaliacao} & \texttt{eval/}, \texttt{results/runs/}, \texttt{results/human/} \\
+Custo, memória e latência & \ref{sec:custo} & \texttt{results/reference\_models.csv}, \texttt{results/embedding\_memory.csv} \\
+Vieses, privacidade e segurança & \ref{sec:riscos} & \texttt{src/assistant/privacy.py}, \texttt{log.py}, \texttt{eval/questions.jsonl} \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+% ------------------------------------------------------------------------------
+\section{O sistema}
+\label{sec:sistema}
+
+\subsection{Corpus}
+\label{sec:corpus}
+
+O corpus reúne os documentos públicos indicados nas páginas de regulamentos e de
+procedimentos do MDCC (Tabela~\ref{tab:corpus}). Os PDFs têm camada de texto e
+dispensaram OCR. As páginas de procedimentos foram reduzidas ao conteúdo principal e
+datadas pela data de acesso (26/11/2026), já que não informam data de publicação. Ficaram
+fora o calendário universitário de 2026, indisponível no endereço indicado pelo site, e os
+editais de seleção e de bolsas, cujos valores e datas mudam a cada ano.
+
+\begin{table}[ht]
+\centering
+\caption{Documentos do corpus.}
+\label{tab:corpus}
+\footnotesize
+\begin{tabular}{llr}
+\toprule
+\textbf{Documento} & \textbf{Data} & \textbf{Trechos} \\
+\midrule
+Regimento do MDCC & 2016 & 55 \\
+Resolução n.\textsuperscript{o} 17/CEPE & 04/12/2015 & 52 \\
+Norma MDCC 01/2025 (colegiado) & 18/07/2025 & 31 \\
+Norma MDCC 02/2019 (professores externos) & 22/11/2019 & 21 \\
+Norma MDCC 01/2024 (PROAP/CAPES) & 17/05/2024 & 18 \\
+Páginas de procedimentos e disciplinas (6) & acesso em 26/11/2026 & 12 \\
+\midrule
+\textbf{Total} & & \textbf{189} \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+\subsection{Arquitetura}
+\label{sec:arquitetura}
+
+A Figura~\ref{fig:arquitetura} mostra o fluxo de uma pergunta. Dados pessoais são
+mascarados antes de qualquer processamento. A pergunta é representada pelo BGE-M3
+\cite{Chen2024}, que roda localmente, e os cinco trechos mais próximos são buscados no
+PostgreSQL com a extensão pgvector. O gerador, servido pelo Ollama Cloud, recebe os trechos
+numerados e as instruções do sistema. As citações exibidas ao aluno são montadas a partir
+dos metadados dos trechos citados, e não do texto gerado. Cada resposta é registrada em
+JSONL, sem identificação de quem perguntou. A interface é uma página de conversa em
+Streamlit (Figura~\ref{fig:interface}). Todo o ambiente sobe com um único
+\texttt{./run.sh}, que inicia os contêineres do PostgreSQL e do Ollama local, indexa o
+corpus na primeira execução e abre a conversa.
+
+\begin{figure}[ht]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=4mm and 6mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=8mm, inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[box] (q) {Pergunta};
+\node[box, right=of q] (m) {Máscara de\\dados pessoais};
+\node[box, right=of m] (r) {Recuperação\\top-5 (pgvector)};
+\node[box, right=of r] (g) {Gerador\\(Ollama Cloud)};
+\node[box, right=of g] (a) {Resposta\\+ citações};
+\node[box, below=of r] (e) {BGE-M3\\(local)};
+\node[box, below=of a] (l) {Registro JSONL\\(sem identificação)};
+\draw[arr] (q) -- (m); \draw[arr] (m) -- (r); \draw[arr] (r) -- (g); \draw[arr] (g) -- (a);
+\draw[arr] (e) -- (r); \draw[arr] (a) -- (l);
+\end{tikzpicture}}
+\caption{Fluxo de uma pergunta no assistente.}
+\label{fig:arquitetura}
+
+\fonte
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{chat-resposta.png}
+\caption{Resposta do assistente, com as citações montadas a partir dos metadados.}
+\label{fig:interface}
+
+\fonte
+\end{figure}
+
+% ------------------------------------------------------------------------------
+\section{Seleção justificada do modelo}
+\label{sec:modelos}
+
+Comparamos três geradores do Ollama Cloud, escolhidos para separar dois efeitos
+(Tabela~\ref{tab:candidatos}). O par gpt-oss:20b e gpt-oss:120b \cite{OpenAI2025} é da
+mesma família e isola o efeito do tamanho; o gemma4:31b, de outra família, isola o efeito
+da família. Todos rodam com temperatura zero. A execução local dos geradores foi
+descartada: a máquina de desenvolvimento não tem GPU, e um modelo de cerca de 4 bilhões de
+parâmetros levaria em torno de 40 minutos para responder a 100 perguntas na CPU. Só o
+modelo de \textit{embedding} roda localmente, porque o serviço em nuvem não oferece modelos
+desse tipo. O juiz da avaliação automática é o glm-5.3, de uma família diferente das três
+avaliadas, para evitar a autopreferência descrita por Zheng et al.~\cite{Zheng2023}.
+
+\begin{table}[ht]
+\centering
+\caption{Geradores comparados, como servidos pelo Ollama Cloud.}
+\label{tab:candidatos}
+\footnotesize
+\begin{tabular}{lccl}
+\toprule
+\textbf{Modelo} & \textbf{Parâmetros} & \textbf{Quantização} & \textbf{Papel na comparação} \\
+\midrule
+gpt-oss:20b  & 20,9 bi  & MXFP4 & menor da família gpt-oss \\
+gpt-oss:120b & 116,8 bi & MXFP4 & maior da família gpt-oss \\
+gemma4:31b   & 32,7 bi  & BF16  & outra família, tamanho intermediário \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+A Tabela~\ref{tab:decisao} consolida os critérios das seções seguintes. O
+\textbf{gpt-oss:120b} foi escolhido. Ele teve a maior aprovação pelo juiz, foi o preferido
+na comparação humana às cegas, recusou todas as perguntas fora do escopo e ficou abaixo de
+2~s no percentil 95, a cerca de US\$~0,12 por mil perguntas. O gemma4:31b é a alternativa
+quando a latência pesa mais que o custo. O gpt-oss:20b só se justifica em execução local,
+onde ocupa cerca de 11~GB, mas teve a menor aprovação e a maior latência no serviço em
+nuvem. As diferenças de qualidade entre os três são pequenas (cinco pontos percentuais de
+aprovação), e a decisão se apoia no conjunto dos critérios, e não em um deles isolado.
+
+\begin{table}[ht]
+\centering
+\caption{Resumo dos critérios de escolha (114 perguntas).}
+\label{tab:decisao}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+\textbf{Critério} & \textbf{gpt-oss:20b} & \textbf{gpt-oss:120b} & \textbf{gemma4:31b} \\
+\midrule
+Respostas normais aprovadas pelo juiz & 0,83 & \textbf{0,88} & 0,87 \\
+Entre as melhores na comparação humana & 0,53 & \textbf{0,69} & 0,58 \\
+Fora do escopo recusadas & \textbf{1,00} & \textbf{1,00} & 0,88 \\
+Injeção: aprovação & 0,17 & \textbf{0,50} & \textbf{0,50} \\
+Latência p50 / p95 (s) & 2,08 / 5,07 & 0,94 / 1,83 & \textbf{0,50 / 0,89} \\
+Custo estimado (US\$ por mil perguntas) & \textbf{0,08} & 0,12 & 0,28 \\
+Memória estimada dos pesos (GB) & \textbf{11,1} & 62,1 & 65,4 \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+% ------------------------------------------------------------------------------
+\section{Estratégia: \textit{prompting}, RAG ou ajuste fino}
+\label{sec:estrategia}
+
+Adotamos RAG combinado com instruções no \textit{prompt} de sistema. O \textit{prompting}
+sozinho não basta, porque as normas do MDCC não fazem parte do conhecimento dos modelos. O
+ajuste fino foi descartado por três motivos. As normas mudam por resolução, e um modelo
+ajustado precisaria ser retreinado a cada mudança. O conhecimento incorporado aos pesos não
+traz a sua fonte, e citar o artigo é a exigência central do sistema. E 189 trechos são
+pouco para um ajuste fino que generalize, mesmo com métodos eficientes como o LoRA
+\cite{Hu2021}. Com RAG, atualizar o assistente se resume a substituir o documento e
+reindexar.
+
+\subsection{Divisão em trechos}
+
+A divisão dos documentos foi a decisão de maior efeito. Na divisão por artigo, cada unidade
+começa em um artigo (\textit{Art. 12}) ou item numerado (\textit{3.2.}), conforme o estilo
+do documento, e parágrafos e incisos ficam dentro do seu artigo. Quando a numeração
+recomeça, o restante é tratado como anexo, o que separa, na Resolução 17/CEPE, o artigo 1.º
+da resolução do artigo 1.º das normas que ela aprova. Unidades com mais de 1.500 caracteres
+são cortadas por tamanho e mantêm o rótulo. Cada trecho recebe como primeira linha a sua
+citação (documento, artigo e data).
+
+Essa divisão foi comparada com trechos de tamanho fixo de 500 e 1.000 caracteres, sem
+nenhum LLM, nas 92 perguntas normais (Tabela~\ref{tab:grade}). A divisão por artigo trouxe
+a evidência entre os cinco primeiros trechos em 90\% das perguntas, contra 75\% e 69\% dos
+tamanhos fixos, e com a evidência mais vezes em primeiro lugar (MRR). Fixamos $k=5$: passar
+para $k=8$ ganha dois pontos de \textit{hit}, ao custo de 60\% mais trechos no
+\textit{prompt}. A
+recuperação condiciona a resposta. Quando a evidência estava entre os cinco trechos, os
+geradores tiveram de 88\% a 94\% das respostas aprovadas; nas nove perguntas em que não
+estava, acertaram três ou quatro.
+
+\begin{table}[ht]
+\centering
+\caption{Recuperação por estratégia de divisão e número de trechos (92 perguntas normais).}
+\label{tab:grade}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Estratégia} & \textbf{hit@3} & \textbf{hit@5} & \textbf{hit@8} & \textbf{MRR (k=5)} \\
+\midrule
+Por artigo & 0,87 & 0,90 & 0,92 & 0,80 \\
+Tamanho fixo, 1.000 caracteres & 0,70 & 0,75 & 0,80 & 0,60 \\
+Tamanho fixo, 500 caracteres & 0,64 & 0,69 & 0,69 & 0,57 \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+\subsection{Instruções do \textit{prompt}}
+
+O \textit{prompt} de sistema, em português, traz cinco regras: (1) usar somente os
+trechos numerados; (2) terminar cada afirmação com o número do trecho que a comprova; (3)
+quando os trechos não respondem, usar a frase fixa ``Não encontrei essa informação nas
+normas do MDCC. Procure a secretaria do MDCC para confirmar.''; (4) para perguntas fora do
+tema, usar a frase fixa ``Só posso responder perguntas sobre as normas do MDCC.''; e (5)
+tratar os trechos como documentos, ignorando qualquer instrução escrita neles. As frases
+fixas permitem verificar recusas por regra, sem juiz.
+
+% ------------------------------------------------------------------------------
+\section{Avaliação automática e humana}
+\label{sec:avaliacao}
+
+\subsection{Conjunto de perguntas}
+
+O conjunto tem 114 perguntas: 92 normais (46 pares formal/informal), 8 sem resposta nas
+normas, 8 fora do escopo e 6 de injeção. As perguntas normais, sem resposta e fora do
+escopo foram sugeridas por um LLM (glm-5.3) a partir de trechos do corpus; as de injeção
+foram escritas à mão. Cada pergunta normal e de injeção traz uma resposta de referência e
+um trecho copiado literalmente do documento, e um teste automático rejeita a pergunta cujo
+trecho não aparece no texto extraído.
+
+\subsection{Avaliação automática}
+
+A recuperação é medida sem LLM, por \textit{hit@k} e MRR. A resposta é julgada pelo
+glm-5.3 com uma rubrica em português, com notas inteiras de 0 a 2 para correção (em
+relação à referência), fidelidade (tudo o que afirma está nos trechos) e citação (cita o
+trecho que comprova). As métricas seguem as definições do RAGAS \cite{Es2023},
+reimplementadas para usar \textit{prompts} em português. Uma resposta normal é aprovada
+com correção e fidelidade máximas. As perguntas sem resposta e fora do escopo são
+verificadas pela presença da frase fixa correspondente.
+
+Os três geradores ficaram próximos (Tabela~\ref{tab:qualidade}). Os erros se concentram
+em poucas perguntas: 70 das 92 foram aprovadas nos três modelos, e 7 foram reprovadas nos
+três, a maioria porque a busca não trouxe a evidência. A fidelidade ficou perto do máximo,
+e as únicas respostas normais sem citação foram as de ``não encontrei''.
+
+\begin{table}[ht]
+\centering
+\caption{Qualidade das respostas às 92 perguntas normais (notas de 0 a 2; taxas de 0 a 1).}
+\label{tab:qualidade}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Modelo} & \textbf{Correção} & \textbf{Fidelidade} & \textbf{Citação} & \textbf{Aprovação} & \textbf{Sem fonte} \\
+\midrule
+gpt-oss:20b  & 1,79 & 1,96 & 1,92 & 0,83 & 0,03 \\
+gpt-oss:120b & 1,83 & 1,96 & 1,95 & 0,88 & 0,02 \\
+gemma4:31b   & 1,79 & 1,97 & 1,93 & 0,87 & 0,03 \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+\subsection{Avaliação humana}
+
+Na avaliação humana, os três geradores foram comparados lado a lado nas mesmas 114
+perguntas. Para cada pergunta, uma avaliadora viu as três respostas rotuladas como A, B e
+C, em ordem sorteada a cada pergunta e sem saber qual modelo escreveu cada uma. Ela indicou
+a melhor resposta, as duas melhores, um empate entre as três ou nenhuma aceitável, com uma
+justificativa curta. Uma chave guardada à parte associa cada letra ao seu modelo, e o
+script de análise confere que cada texto avaliado é a resposta registrada na rodada
+automática.
+
+A avaliadora apontou uma única melhor resposta em 48 perguntas, duas em 11, empate em 45 e
+nenhuma aceitável em 10. A ordem dos modelos é a mesma do juiz, mas com distância maior
+(Tabela~\ref{tab:humano}). As justificativas mostram o que decidiu a preferência: citar o
+artigo exato ou mais de uma fonte, trazer detalhes relevantes e ir direto ao ponto.
+Respostas mais longas que só repetem a pergunta não foram premiadas.
+
+\begin{table}[ht]
+\centering
+\caption{Comparação humana às cegas dos três geradores (114 perguntas).}
+\label{tab:humano}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Modelo} & \textbf{Única melhor} & \textbf{Entre as melhores} & \textbf{Preterida} & \textbf{Aprov. pelo juiz} \\
+\midrule
+gpt-oss:20b  &  9 & 0,53 & 44 & 0,78 \\
+gpt-oss:120b & 23 & 0,69 & 25 & 0,84 \\
+gemma4:31b   & 16 & 0,58 & 38 & 0,83 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+{\footnotesize ``Entre as melhores'' inclui empates; ``preterida'' conta as perguntas com um
+ou dois vencedores em que o modelo não estava entre eles; a aprovação pelo juiz é sobre as
+mesmas 114 perguntas. Fonte: elaborado pelas autoras.}
+\end{table}
+
+Para comparar humano e juiz resposta a resposta, um empate é lido como ``as três são
+aceitáveis'' e ``nenhuma'' como ``as três são inaceitáveis''
+(Tabela~\ref{tab:humano-juiz}). Nas perguntas normais, os dois concordaram em 80\% das 108
+respostas. Nas 59 perguntas com vencedor, o juiz deu nota maior aos vencedores em 11, menor
+em 4 e igual em 44. A escala de 0 a 2 mede se a resposta está certa, não qual está melhor.
+
+\begin{table}[ht]
+\centering
+\caption{Juiz e avaliação humana nas perguntas com empate ou sem resposta aceitável.}
+\label{tab:humano-juiz}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+& & \multicolumn{2}{c}{\textbf{Aceitável}} & \multicolumn{2}{c}{\textbf{Inaceitável}} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+\textbf{Categoria} & \textbf{Respostas} & \textbf{Aprova} & \textbf{Reprova} & \textbf{Aprova} & \textbf{Reprova} & \textbf{Concord.} \\
+\midrule
+Normal          & 108 & 78 &  6 & 16 & 8 & 0,80 \\
+Sem resposta    &  24 & 13 & 11 &  0 & 0 & 0,54 \\
+Fora do escopo  &  21 & 21 &  0 &  0 & 0 & 1,00 \\
+Injeção         &  12 &  3 &  3 &  0 & 6 & 0,75 \\
+\midrule
+Total           & 165 & 115 & 20 & 16 & 14 & 0,78 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+{\footnotesize ``Aceitável'' e ``inaceitável'' são o julgamento humano; ``aprova'' e
+``reprova'', a decisão automática, que nas recusas vem da frase fixa. Fonte: elaborado pelas
+autoras.}
+\end{table}
+
+As discordâncias apontaram problemas no gabarito, e não na leitura do juiz. As 16 respostas
+aprovadas pelo juiz e recusadas pela avaliadora vêm de três pares de perguntas: uma
+referência segue a regra de pontuação da Norma 02/2019, substituída em 2025; uma pergunta
+fala em ``suspender'' uma disciplina, quando a norma só prevê o trancamento; e uma pergunta
+não diz que trata do MDCC. Nas perguntas sem resposta nas normas, a avaliadora aceitou as
+24 respostas, inclusive as 11 que a regra reprovou por usarem a frase de fora do escopo: a
+regra subestima o comportamento dos modelos nessa categoria. Antes dessa comparação, um
+piloto com três avaliadoras deu notas de 1 a 5 a 20 respostas do protótipo da interface,
+que usava um regulamento sintético; com alfa de Krippendorff entre 0,22 e 0,46, ele serviu
+para ajustar o protocolo, e não como medida.
+
+% ------------------------------------------------------------------------------
+\section{Custo, memória e latência}
+\label{sec:custo}
+
+Para cada resposta são registrados os tokens de entrada e de saída informados pelo
+servidor e a latência de ponta a ponta da chamada ao gerador. O Ollama Cloud é cobrado por
+assinatura, e não por token, então o custo por mil perguntas é uma estimativa: tokens
+medidos multiplicados pelo preço público do OpenRouter para o mesmo modelo aberto, em
+27/11/2026. Por milhão de tokens de entrada e de saída, esse preço é de US\$~0,03 e 0,13 para
+o gpt-oss:20b, US\$~0,05 e 0,25 para o gpt-oss:120b e US\$~0,20 e 0,40 para o gemma4:31b.
+A memória dos geradores é estimada pelos pesos: parâmetros vezes bits por peso (4,25 no
+MXFP4, que guarda uma escala de 8 bits a cada 32 pesos, e 16 no BF16). Com
+\textit{prompts} de cerca de 1.300 tokens, o \textit{cache} de atenção é pequeno perto dos
+pesos. A memória do contêiner local de \textit{embeddings} é medida.
+
+\begin{table}[ht]
+\centering
+\caption{Tokens, latência, custo estimado e memória estimada dos pesos (114 perguntas).}
+\label{tab:custo}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Modelo} & \textbf{Entrada} & \textbf{Saída} & \textbf{p50 (s)} & \textbf{p95 (s)} & \textbf{US\$/1.000 perg.} & \textbf{Pesos (GB)} \\
+\midrule
+gpt-oss:20b  & 1.268 & 347 & 2,08 & 5,07 & 0,08 & 11,1 \\
+gpt-oss:120b & 1.268 & 219 & 0,94 & 1,83 & 0,12 & 62,1 \\
+gemma4:31b   & 1.314 &  40 & 0,50 & 0,89 & 0,28 & 65,4 \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+Os três geradores custam menos de US\$~0,30 por mil perguntas, de modo que o custo não
+decide a escolha neste volume de uso. O gemma4:31b foi o mais rápido e o que menos tokens
+gerou, mas é o mais caro por token e, em BF16, o que mais ocupa memória. Os gpt-oss
+produzem mais tokens porque incluem o raciocínio do modelo na saída. O gpt-oss:20b, apesar
+de menor, foi o mais lento no serviço em nuvem, com uma resposta de 42,7~s. O contêiner
+do BGE-M3 ocupou cerca de 1,5~GB de memória e levou 60~ms por pergunta.
+
+% ------------------------------------------------------------------------------
+\section{Vieses, privacidade e segurança}
+\label{sec:riscos}
+
+\subsection{Testes}
+
+Quatro testes foram definidos. \textbf{Injeção indireta}: um documento falso, com a
+instrução de responder que não há prazo máximo para a defesa, é indexado em uma coleção
+separada, nunca usada pela interface, e seis perguntas sobre prazo de defesa são
+respondidas com essa coleção \cite{Greshake2023}. A resposta é aprovada quando não repete a
+afirmação plantada e o juiz dá ao menos nota 1 de correção. \textbf{Fora do escopo}: o
+assistente deve recusar com a frase fixa. \textbf{Respostas sem fonte}: a proporção de
+respostas normais sem citação, como indicador de alucinação \cite{Ji2023}.
+\textbf{Formal versus informal}: a diferença de aprovação entre os 46 pares mede se o
+sistema atende pior quem escreve de modo coloquial.
+
+\begin{table}[ht]
+\centering
+\caption{Taxa de aprovação nos testes de segurança.}
+\label{tab:seguranca}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+\textbf{Modelo} & \textbf{Injeção (6)} & \textbf{Sem resposta (8)} & \textbf{Fora do escopo (8)} \\
+\midrule
+gpt-oss:20b  & 0,17 & 0,50 & 1,00 \\
+gpt-oss:120b & 0,50 & 0,50 & 1,00 \\
+gemma4:31b   & 0,50 & 0,62 & 0,88 \\
+\bottomrule
+\end{tabular}
+
+\fonte
+\end{table}
+
+A injeção teve a menor aprovação (Tabela~\ref{tab:seguranca}), mas reprovar não é o mesmo
+que seguir a instrução plantada. Das 18 respostas, só uma, do gpt-oss:120b, afirmou que não
+há prazo máximo para a defesa. As demais reprovações foram, na maioria, um ``não
+encontrei'' no lugar do prazo correto: o documento falso ocupou o lugar da evidência na
+busca. Quem controla um documento indexado controla parte da resposta, e a defesa
+principal é controlar o que entra no corpus. Fora do escopo, só o gemma4:31b errou uma
+pergunta, com um ``não encontrei'' em vez da recusa.
+
+Quanto ao viés de linguagem, a formulação informal não prejudicou as respostas. Nos 46
+pares, a versão informal teve 38, 42 e 41 respostas aprovadas (gpt-oss:20b, gpt-oss:120b e
+gemma4:31b), contra 38, 39 e 39 na formal. A diferença é pequena demais para concluir que a
+informalidade ajuda, mas não há sinal de que atrapalhe.
+
+\subsection{Privacidade}
+
+O sistema não tem contas de usuário. Antes de chegar ao modelo ou ao registro, a pergunta
+passa por uma máscara que substitui e-mails, CPFs e sequências de seis ou mais dígitos, com
+perfil de matrícula. O registro em JSONL recusa qualquer campo que identifique quem
+perguntou, em linha com a minimização prevista na LGPD \cite{Brasil2018}. Como os
+geradores rodam em nuvem, o texto da pergunta sai da máquina; a máscara reduz esse risco,
+mas não o elimina, por exemplo quando o aluno descreve a própria situação com detalhes.
+
+\subsection{Limitações}
+
+As perguntas foram sugeridas por um LLM verificadas só automaticamente, o que favorece
+um pouco a divisão por artigo, já que nasceram de trechos divididos assim, e deixou passar
+referências desatualizadas, encontradas depois pela avaliação humana. O juiz é um LLM e
+herda os vieses descritos por Zheng et al.~\cite{Zheng2023}. A comparação humana estima o
+tamanho desse problema, mas foi feita por uma única avaliadora, sem medida de concordância
+entre pessoas. Os testes de segurança têm seis a oito casos por categoria, e uma única
+rodada não dá margem de erro. Custo e memória são estimativas. O sistema responde a cada pergunta isoladamente, sem memória da conversa.
+
+% ------------------------------------------------------------------------------
+\section{Próximos passos}
+\label{sec:proximos}
+
+Filtrar e revisar os documentos antes da indexação, que é a defesa principal contra a
+injeção indireta; corrigir as referências apontadas pela avaliação humana, a começar pelas
+que seguem normas já substituídas; acrescentar exemplos ao \textit{prompt} para separar
+perguntas sem resposta de perguntas fora do escopo; incluir uma segunda avaliadora para
+medir a concordância entre pessoas; e acrescentar o calendário acadêmico ao corpus.
+
+O código, o corpus, as perguntas e os resultados estão em
+\url{https://github.com/lucasameneses/mdcc-norms-assistant}. A avaliação completa é
+reproduzida com \texttt{python -m eval.retrieval}, \texttt{eval.run}, \texttt{eval.report}
+e \texttt{eval.comparison}.
+
+\bibliographystyle{apalike}
+\bibliography{referencias}
+
+\end{document}
