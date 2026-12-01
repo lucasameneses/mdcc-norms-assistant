@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 [ -f .env ] || { echo "Copy .env.example to .env and fill in OLLAMA_API_KEY."; exit 1; }
-[ -d .venv ] || { python3 -m venv .venv && .venv/bin/pip install -q -e .; }
+# Test the import, not the folder: an interrupted install leaves .venv without the package.
+.venv/bin/python -c 'import assistant' 2>/dev/null || { python3 -m venv .venv && .venv/bin/pip install -q -e .; }
 
 docker compose up -d --wait
 docker compose exec -T ollama ollama pull bge-m3 >/dev/null
